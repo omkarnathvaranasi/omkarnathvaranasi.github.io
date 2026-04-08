@@ -1,0 +1,132 @@
+# ============================================================
+# Fine-Tuning Configuration
+# All hyperparameters in one place — edit here, not in code
+# ============================================================
+
+# ── Model ────────────────────────────────────────────────────
+model:
+  name: "Qwen/Qwen2.5-7B-Instruct"
+  # Alternatives:
+  #   "Qwen/Qwen2.5-3B-Instruct"        # if you have <8GB VRAM
+  #   "meta-llama/Llama-3.1-8B-Instruct" # requires HF access token
+  #   "mistralai/Mistral-7B-Instruct-v0.3"
+
+  max_seq_length: 2048
+  # How many tokens per example. Longer = more memory (quadratic).
+  # 2048 covers most coding conversations.
+
+  load_in_4bit: true
+  # QLoRA: quantize base model to 4-bit NF4 format
+  # Set to false for full LoRA (needs more VRAM, better quality)
+
+  dtype: "bfloat16"
+  # bfloat16 is preferred on A100/H100
+  # Use float16 for T4/RTX GPUs if bfloat16 causes issues
+
+
+# ── LoRA Adapter ─────────────────────────────────────────────
+lora:
+  r: 16
+  # Rank of the low-rank matrices. Higher = more capacity.
+  # 8 = fast/small, 16 = balanced, 32 = more capacity
+
+  lora_alpha: 32
+  # Scaling = lora_alpha / r. Convention: 2 × r.
+
+  lora_dropout: 0.05
+  # Dropout on adapter layers. Small values (0.05-0.1) reduce overfitting.
+
+  target_modules:
+    - "q_proj"    # Query projection
+    - "k_proj"    # Key projection
+    - "v_proj"    # Value projection
+    - "o_proj"    # Output projection
+    - "gate_proj" # MLP gate
+    - "up_proj"   # MLP up
+    - "down_proj" # MLP down
+  # All 7 modules = maximum capacity
+  # For faster training/less memory: use only q_proj, k_proj, v_proj, o_proj
+
+  bias: "none"
+  # Don't add trainable biases. "none" is standard for LoRA.
+
+  task_type: "CAUSAL_LM"
+  # We're training a causal language model (predict next token)
+
+
+# ── Training ──────────────────────────────────────────────────
+training:
+  output_dir: "outputs"
+  num_train_epochs: 3
+  # How many passes through the training data.
+  # 1-3 epochs is typical for SFT. More = overfitting risk.
+
+  per_device_train_batch_size: 2
+  # Examples processed per GPU per step.
+  # Reduce to 1 if you get OOM errors.
+
+  gradient_accumulation_steps: 8
+  # Accumulate gradients over N steps before updating.
+  # Effective batch size = per_device_batch_size × gradient_accumulation_steps = 16
+
+  learning_rate: 2.0e-4
+  # Start here. If loss is unstable, reduce to 1e-4.
+  # If loss decreases too slowly, increase to 3e-4.
+
+  lr_scheduler_type: "cosine"
+  # Cosine annealing: LR starts at learning_rate, decays to near-zero.
+  # Alternatives: "linear", "constant", "constant_with_warmup"
+
+  warmup_ratio: 0.03
+  # Fraction of training steps for LR warmup (0 → learning_rate).
+  # Prevents instability at the start.
+
+  weight_decay: 0.01
+  # L2 regularization. Prevents overfitting. Keep small (0.01-0.1).
+
+  optim: "adamw_8bit"
+  # 8-bit AdamW reduces optimizer memory by ~4x.
+  # Alternatives: "adamw_torch" (more memory), "adafactor" (less memory)
+
+  gradient_checkpointing: true
+  # Trade compute for memory: recompute activations during backward pass.
+  # Reduces memory by ~30% at the cost of ~20% slower training.
+
+  max_grad_norm: 1.0
+  # Clip gradient norm to prevent exploding gradients.
+
+  fp16: false
+  bf16: true
+  # Use bfloat16 mixed precision. Set fp16=true, bf16=false for T4 GPUs.
+
+
+# ── Evaluation & Logging ─────────────────────────────────────
+eval:
+  eval_strategy: "steps"
+  eval_steps: 50
+  # Evaluate on the eval set every 50 training steps.
+  # Increase to 100-200 for faster training (less frequent eval).
+
+  save_strategy: "steps"
+  save_steps: 50
+  save_total_limit: 2
+  # Only keep the 2 most recent checkpoints (saves disk space).
+
+  load_best_model_at_end: true
+  metric_for_best_model: "eval_loss"
+  greater_is_better: false
+  # Save the checkpoint with lowest eval loss as the final model.
+
+logging:
+  logging_steps: 10
+  report_to: "none"
+  # Options: "none", "wandb", "tensorboard"
+  # Set to "wandb" to enable experiment tracking (recommended for real runs)
+
+
+# ── Data ─────────────────────────────────────────────────────
+data:
+  train_dataset_path: "../data/processed/train"
+  eval_dataset_path: "../data/processed/eval"
+  dataset_text_field: "text"
+  # Which field in the dataset contains the formatted conversation
